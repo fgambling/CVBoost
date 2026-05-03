@@ -2,15 +2,16 @@ import { useRef, useState } from 'react'
 import { useResumeStore, descriptionToBullets } from '../../store/resumeStore'
 import { useAppStore } from '../../store/appStore'
 import { useT } from '../../i18n'
-import { BULLET_TYPES } from '../../types'
 import { parseExperienceText } from '../../services/ai'
-import { Plus, Trash2, ChevronDown, ChevronUp, Check, Sparkles, Loader2, X } from 'lucide-react'
+import { Plus, Trash2, ChevronDown, ChevronUp, Check, Sparkles, Loader2, X, GitBranch } from 'lucide-react'
 
 const KEY_FIELD = { anthropic: 'apiKey', openai: 'openaiKey', gemini: 'geminiKey' }
 
 function uid() {
   return Math.random().toString(36).slice(2) + Date.now().toString(36)
 }
+
+// ── Tech tags (for TechStack field) ──────────────────────────────────────────
 
 function TechTags({ tech, onAdd, onRemove, placeholder }) {
   const [input, setInput] = useState('')
@@ -45,40 +46,133 @@ function TechTags({ tech, onAdd, onRemove, placeholder }) {
   )
 }
 
-function BulletRow({ bullet, onChange, onDelete, onEnter, onBackspace, inputRef, bulletTypeLabels }) {
-  const typeMeta = BULLET_TYPES.find(t => t.id === bullet.type) || BULLET_TYPES[0]
+// ── Variant editor (sub-rows below a bullet) ─────────────────────────────────
+
+function VariantRow({ variant, onChange, onDelete, textPH, tagsPH }) {
+  const [tagsInput, setTagsInput] = useState(variant.techTags?.join(', ') || '')
+
+  function handleTagsBlur() {
+    const tags = tagsInput.split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
+    onChange({ ...variant, techTags: tags })
+  }
+
+  return (
+    <div className="flex items-start gap-2 pl-7 py-1">
+      <GitBranch size={12} className="text-gray-300 mt-2 shrink-0" />
+      {/* Tech tags */}
+      <input
+        type="text"
+        value={tagsInput}
+        onChange={e => setTagsInput(e.target.value)}
+        onBlur={handleTagsBlur}
+        placeholder={tagsPH}
+        className="w-36 shrink-0 text-xs border border-dashed border-gray-300 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-brand-400 font-mono"
+      />
+      {/* Variant text */}
+      <input
+        type="text"
+        value={variant.text}
+        onChange={e => onChange({ ...variant, text: e.target.value })}
+        placeholder={textPH}
+        className="flex-1 min-w-0 border border-gray-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400 bg-gray-50"
+      />
+      <button onClick={onDelete} className="text-gray-200 hover:text-red-400 transition-colors mt-1.5 shrink-0">
+        <X size={13} />
+      </button>
+    </div>
+  )
+}
+
+// ── Bullet row with optional variants ────────────────────────────────────────
+
+function BulletRow({ bullet, onChange, onDelete, onEnter, onBackspace, inputRef, te }) {
+  const variants = bullet.variants || []
+  const hasVariants = variants.length > 0
+  const [showVariants, setShowVariants] = useState(hasVariants)
 
   function handleKeyDown(e) {
     if (e.key === 'Enter') { e.preventDefault(); onEnter() }
     if (e.key === 'Backspace' && bullet.text === '') { e.preventDefault(); onBackspace() }
   }
 
+  function addVariant() {
+    const v = { id: uid(), text: '', techTags: [] }
+    onChange({ ...bullet, variants: [...variants, v] })
+    setShowVariants(true)
+  }
+
+  function updateVariant(idx, updated) {
+    const next = [...variants]
+    next[idx] = updated
+    onChange({ ...bullet, variants: next })
+  }
+
+  function removeVariant(idx) {
+    onChange({ ...bullet, variants: variants.filter((_, i) => i !== idx) })
+  }
+
   return (
-    <div className="flex items-center gap-2">
-      <span className="text-gray-300 text-sm select-none shrink-0">—</span>
-      <input
-        ref={inputRef}
-        type="text"
-        value={bullet.text}
-        onChange={e => onChange({ ...bullet, text: e.target.value })}
-        onKeyDown={handleKeyDown}
-        className="flex-1 border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400 min-w-0"
-      />
-      <select
-        value={bullet.type}
-        onChange={e => onChange({ ...bullet, type: e.target.value })}
-        className={`shrink-0 text-xs font-medium px-2 py-1.5 rounded-lg border-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand-400 ${typeMeta.color}`}
-      >
-        {BULLET_TYPES.map(t => (
-          <option key={t.id} value={t.id}>{bulletTypeLabels[t.id]}</option>
-        ))}
-      </select>
-      <button onClick={onDelete} className="text-gray-300 hover:text-red-400 transition-colors shrink-0">
-        <X size={13} />
-      </button>
+    <div>
+      {/* Main bullet row */}
+      <div className="flex items-center gap-2">
+        <span className="text-gray-300 text-sm select-none shrink-0">—</span>
+        <input
+          ref={inputRef}
+          type="text"
+          value={bullet.text}
+          onChange={e => onChange({ ...bullet, text: e.target.value })}
+          onKeyDown={handleKeyDown}
+          className="flex-1 border border-gray-300 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400 min-w-0"
+        />
+        {/* Variant toggle */}
+        <button
+          onClick={() => hasVariants ? setShowVariants(v => !v) : addVariant()}
+          title={te.addVariant}
+          className={`shrink-0 flex items-center gap-0.5 text-xs px-1.5 py-1 rounded transition-colors ${
+            hasVariants
+              ? 'text-indigo-500 hover:text-indigo-700'
+              : 'text-gray-300 hover:text-indigo-400'
+          }`}
+        >
+          <GitBranch size={12} />
+          {hasVariants && (
+            <span className="font-medium">{variants.length}</span>
+          )}
+        </button>
+        <button onClick={onDelete} className="text-gray-300 hover:text-red-400 transition-colors shrink-0">
+          <X size={13} />
+        </button>
+      </div>
+
+      {/* Variants */}
+      {showVariants && (
+        <div className="mt-1 space-y-1 border-l-2 border-indigo-100 ml-5">
+          {variants.length === 0 && (
+            <p className="text-xs text-gray-400 pl-7 py-1">{te.variantHint}</p>
+          )}
+          {variants.map((v, idx) => (
+            <VariantRow
+              key={v.id}
+              variant={v}
+              tagsPH={te.variantTagsPH}
+              textPH={te.variantTextPH}
+              onChange={updated => updateVariant(idx, updated)}
+              onDelete={() => removeVariant(idx)}
+            />
+          ))}
+          <button
+            onClick={addVariant}
+            className="text-xs text-indigo-500 hover:text-indigo-700 font-medium pl-7 py-0.5"
+          >
+            {te.addVariant}
+          </button>
+        </div>
+      )}
     </div>
   )
 }
+
+// ── Bullet editor ─────────────────────────────────────────────────────────────
 
 function BulletEditor({ bullets, onChange, te }) {
   const refs = useRef([])
@@ -91,31 +185,31 @@ function BulletEditor({ bullets, onChange, te }) {
 
   function addBullet(afterIndex) {
     const next = [...bullets]
-    const newBullet = { id: uid(), text: '', type: 'general' }
+    const newBullet = { id: uid(), text: '', variants: [] }
     next.splice(afterIndex + 1, 0, newBullet)
     onChange(next)
     setTimeout(() => refs.current[afterIndex + 1]?.focus(), 0)
   }
 
   function removeBullet(i) {
-    if (bullets.length === 1) { onChange([{ id: uid(), text: '', type: 'general' }]); return }
+    if (bullets.length === 1) { onChange([{ id: uid(), text: '', variants: [] }]); return }
     const next = bullets.filter((_, idx) => idx !== i)
     onChange(next)
     setTimeout(() => refs.current[Math.max(0, i - 1)]?.focus(), 0)
   }
 
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-2">
       {bullets.map((b, i) => (
         <BulletRow
           key={b.id}
           bullet={b}
           inputRef={el => refs.current[i] = el}
+          te={te}
           onChange={updated => update(i, updated)}
           onEnter={() => addBullet(i)}
           onBackspace={() => removeBullet(i)}
           onDelete={() => removeBullet(i)}
-          bulletTypeLabels={te.bulletTypes}
         />
       ))}
       <button
@@ -127,6 +221,8 @@ function BulletEditor({ bullets, onChange, te }) {
     </div>
   )
 }
+
+// ── Paste panel ───────────────────────────────────────────────────────────────
 
 function PastePanel({ te, onParsed }) {
   const { settings } = useAppStore()
@@ -177,12 +273,13 @@ function PastePanel({ te, onParsed }) {
   )
 }
 
+// ── Experience card ───────────────────────────────────────────────────────────
+
 function ExperienceCard({ exp, onUpdate, onDelete, te }) {
-  // Migrate old description → bullets on first open
   function initBullets() {
     if (exp.bullets && exp.bullets.length > 0) return exp.bullets
     if (exp.description) return descriptionToBullets(exp.description)
-    return [{ id: uid(), text: '', type: 'general' }]
+    return [{ id: uid(), text: '', variants: [] }]
   }
 
   const [open, setOpen]           = useState(false)
@@ -210,8 +307,12 @@ function ExperienceCard({ exp, onUpdate, onDelete, te }) {
   function handleParsed(parsed) {
     const { bullets: parsedBullets, description, tech, ...rest } = parsed
     setForm(f => ({ ...f, ...rest, tech: tech || f.tech }))
-    if (parsedBullets && parsedBullets.length > 0) {
-      setBullets(parsedBullets)
+    if (parsedBullets?.length > 0) {
+      setBullets(parsedBullets.map(b =>
+        typeof b === 'string'
+          ? { id: uid(), text: b, variants: [] }
+          : { variants: [], ...b }
+      ))
     } else if (description) {
       setBullets(descriptionToBullets(description))
     }
@@ -265,7 +366,6 @@ function ExperienceCard({ exp, onUpdate, onDelete, te }) {
 
           {showPaste && <PastePanel te={te} onParsed={handleParsed} />}
 
-          {/* Basic fields */}
           <div className="grid grid-cols-2 gap-3">
             {[
               { key: 'company',   label: te.company },
@@ -287,24 +387,16 @@ function ExperienceCard({ exp, onUpdate, onDelete, te }) {
             ))}
           </div>
 
-          {/* Tech Stack */}
           <div>
             <label className="block text-xs font-medium text-gray-500 mb-1">{te.tech}</label>
             <TechTags tech={form.tech} onAdd={addTech} onRemove={removeTech} placeholder={te.addTech} />
           </div>
 
-          {/* Typed bullet editor */}
           <div>
-            <div className="flex items-center justify-between mb-2">
-              <label className="text-xs font-medium text-gray-500">{te.description}</label>
-              {/* Type legend */}
-              <div className="flex flex-wrap gap-1">
-                {BULLET_TYPES.map(bt => (
-                  <span key={bt.id} className={`text-xs px-1.5 py-0.5 rounded ${bt.color}`}>
-                    {te.bulletTypes[bt.id]}
-                  </span>
-                ))}
-              </div>
+            <label className="block text-xs font-medium text-gray-500 mb-2">{te.description}</label>
+            <div className="flex items-start gap-2 bg-indigo-50 border border-indigo-100 rounded-lg px-3 py-2 mb-3 text-xs text-indigo-600 leading-relaxed">
+              <GitBranch size={12} className="mt-0.5 shrink-0" />
+              <span>{te.variantCallout}</span>
             </div>
             <BulletEditor bullets={bullets} onChange={setBullets} te={te} />
           </div>
@@ -326,17 +418,25 @@ function ExperienceCard({ exp, onUpdate, onDelete, te }) {
   )
 }
 
+// ── Section ───────────────────────────────────────────────────────────────────
+
 export default function ExperienceSection() {
   const { experiences, addExperience, updateExperience, deleteExperience } = useResumeStore()
   const t  = useT()
   const te = t.experience
 
+  const sorted = [...experiences].sort((a, b) => {
+    const da = a.startDate || '0000-00'
+    const db = b.startDate || '0000-00'
+    return db.localeCompare(da)
+  })
+
   return (
     <div className="space-y-3">
-      {experiences.length === 0 && (
+      {sorted.length === 0 && (
         <p className="text-sm text-gray-400 py-2">{te.empty}</p>
       )}
-      {experiences.map(exp => (
+      {sorted.map(exp => (
         <ExperienceCard
           key={exp.id}
           exp={exp}

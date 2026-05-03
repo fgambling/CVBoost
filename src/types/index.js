@@ -84,17 +84,6 @@
  * @property {string} language
  */
 
-export const BULLET_TYPES = [
-  { id: 'general',    color: 'bg-gray-100    text-gray-600'    },
-  { id: 'frontend',   color: 'bg-blue-100    text-blue-700'    },
-  { id: 'backend',    color: 'bg-green-100   text-green-700'   },
-  { id: 'cloud',      color: 'bg-orange-100  text-orange-700'  },
-  { id: 'leadership', color: 'bg-purple-100  text-purple-700'  },
-  { id: 'testing',    color: 'bg-red-100     text-red-600'     },
-  { id: 'agile',      color: 'bg-yellow-100  text-yellow-700'  },
-  { id: 'ai',         color: 'bg-indigo-100  text-indigo-700'  },
-]
-
 export const SKILL_CATEGORIES = {
   frontend: 'Frontend',
   backend: 'Backend',

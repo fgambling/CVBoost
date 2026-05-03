@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { useAppStore } from '../../store/appStore'
+import { useResumeStore } from '../../store/resumeStore'
 import { APPLICATION_STATUSES, STATUS_FLOW } from '../../types'
 import ResumeOutput from '../Output/ResumeOutput'
 import { useT } from '../../i18n'
@@ -10,6 +11,7 @@ export default function ApplicationDetail() {
   const { id } = useParams()
   const navigate = useNavigate()
   const { getApplication, updateApplication, deleteApplication } = useAppStore()
+  const candidateName = useResumeStore(s => s.basics?.name)
   const app = getApplication(id)
   const t = useT()
   const td = t.detail
@@ -137,6 +139,9 @@ export default function ApplicationDetail() {
               resume={app.generatedResume}
               coverLetter={app.coverLetter}
               gaps={app.gaps}
+              candidateName={candidateName}
+              onUpdateResume={val => updateApplication(id, { generatedResume: val })}
+              onUpdateCoverLetter={val => updateApplication(id, { coverLetter: val })}
             />
           </div>
         </div>

@@ -4,6 +4,7 @@ import { useAppStore } from '../../store/appStore'
 import { useResumeStore } from '../../store/resumeStore'
 import { runPipeline, PROVIDER_CONFIG } from '../../services/ai'
 import PipelineProgress from './PipelineProgress'
+import ResumeOutput from '../Output/ResumeOutput'
 import { useT } from '../../i18n'
 import { Wand2, AlertTriangle, CheckCircle2 } from 'lucide-react'
 
@@ -11,78 +12,86 @@ const KEY_FIELD = { anthropic: 'apiKey', openai: 'openaiKey', gemini: 'geminiKey
 
 export default function Generator() {
   const navigate = useNavigate()
-  const { settings, addApplication } = useAppStore()
+  const { settings, addApplication, updateApplication } = useAppStore()
   const resumeStore = useResumeStore()
   const t = useT()
   const tg = t.generator
 
-  const [form, setForm] = useState({
-    company: '',
-    role:    '',
-    jd:      '',
-  })
+  const [form, setForm] = useState({ company: '', role: '', jd: '' })
   const [running, setRunning]       = useState(false)
   const [step, setStep]             = useState(0)
   const [stepMsg, setStepMsg]       = useState('')
   const [error, setError]           = useState('')
-  const [done, setDone]             = useState(false)
+  const [result, setResult]         = useState(null)   // { resume, coverLetter, gaps }
   const [lastAppId, setLastAppId]   = useState(null)
+  const [hasEdits, setHasEdits]         = useState(false)
+  const [confirmRegen, setConfirmRegen] = useState(false)
+  const [failedStep, setFailedStep]     = useState(0)
+  const [stepCache, setStepCache]       = useState({})
 
   const provider    = settings.provider || 'anthropic'
   const activeKey   = settings[KEY_FIELD[provider]] || ''
   const activeModel = settings[`${provider}Model`] || undefined
   const hasKey      = !!activeKey
 
-  function onProgress(n, msg) {
-    setStep(n)
-    setStepMsg(msg)
+  function onProgress(n, msg) { setStep(n); setStepMsg(msg) }
+
+  function handleGenerate() {
+    if (result && hasEdits && !confirmRegen) {
+      setConfirmRegen(true)
+      return
+    }
+    doGenerate()
   }
 
-  async function handleGenerate() {
+  async function doGenerate(retryFromStep = 1) {
+    setConfirmRegen(false)
     if (!hasKey)  { setError(tg.noKey); return }
     if (!form.jd) { setError(tg.emptyJD); return }
 
     const vault = resumeStore.getSnapshot()
-    const hasContent =
-      vault.experiences.length > 0 ||
-      vault.projects.length > 0 ||
-      vault.skills.length > 0
+    const hasContent = vault.experiences.length > 0 || vault.projects.length > 0 || vault.skillGroups?.length > 0
 
     if (!hasContent) { setError(tg.emptyVault); return }
 
     setError('')
+    setFailedStep(0)
     setRunning(true)
-    setDone(false)
-    setStep(1)
+    setResult(null)
+    setHasEdits(false)
+    setStep(retryFromStep)
 
+    const cache = retryFromStep > 1 ? stepCache : {}
     try {
       const lang = settings.uiLanguage || 'en'
-      const result = await runPipeline({
-        provider,
-        apiKey:   activeKey,
-        model:    activeModel,
-        jd:       form.jd,
-        company:  form.company,
-        role:     form.role,
-        language: lang,
-        vault,
-        onProgress,
+      const pipelineResult = await runPipeline({
+        provider, apiKey: activeKey, model: activeModel,
+        jd: form.jd, company: form.company, role: form.role,
+        language: lang, vault, onProgress,
+        startFrom: retryFromStep, cache,
       })
+
+      setStepCache({ jdAnalysis: pipelineResult.jdAnalysis, matchResult: pipelineResult.matchResult })
 
       const id = addApplication({
         company:         form.company,
         role:            form.role,
         jd:              form.jd,
-        generatedResume: result.generatedResume,
-        coverLetter:     result.coverLetter,
-        gaps:            result.gaps,
+        generatedResume: pipelineResult.generatedResume,
+        coverLetter:     pipelineResult.coverLetter,
+        gaps:            pipelineResult.gaps,
         status:          'drafting',
         language:        lang,
       })
 
       setLastAppId(id)
-      setDone(true)
+      setResult({
+        resume:      pipelineResult.generatedResume,
+        coverLetter: pipelineResult.coverLetter,
+        gaps:        pipelineResult.gaps,
+      })
     } catch (err) {
+      setFailedStep(step)
       setError(err.message || 'Something went wrong. Check your API key and try again.')
     } finally {
       setRunning(false)
@@ -90,9 +99,9 @@ export default function Generator() {
   }
 
   return (
-    <div className="p-8 max-w-3xl">
+    <div className="p-8">
       <h1 className="text-2xl font-bold text-gray-900 mb-1">{tg.title}</h1>
-      <p className="text-gray-500 text-sm mb-8">{tg.subtitle}</p>
+      <p className="text-gray-500 text-sm mb-6">{tg.subtitle}</p>
 
       {!hasKey && (
         <div className="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-lg p-4 mb-6 text-amber-700 text-sm">
@@ -102,7 +111,8 @@ export default function Generator() {
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-6">
+      {/* Top: form + pipeline side by side */}
+      <div className="grid grid-cols-2 gap-6 mb-6">
         {/* Form */}
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
@@ -136,7 +146,7 @@ export default function Generator() {
               value={form.jd}
               onChange={e => setForm(f => ({ ...f, jd: e.target.value }))}
               placeholder={tg.jdPH}
-              rows={16}
+              rows={14}
               disabled={running}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-400 resize-none disabled:opacity-50 scrollbar-thin"
             />
@@ -145,7 +155,34 @@ export default function Generator() {
           {error && (
             <div className="flex items-start gap-2 text-red-600 text-sm bg-red-50 border border-red-200 rounded-lg p-3">
               <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-              {error}
+              <div className="flex-1">
+                <span>{error}</span>
+                {failedStep > 1 && (
+                  <button
+                    onClick={() => doGenerate(failedStep)}
+                    className="ml-3 underline text-red-700 font-medium hover:text-red-900"
+                  >
+                    {tg.retryStep} {failedStep}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {confirmRegen && (
+            <div className="flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-800">
+              <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-500" />
+              <div className="flex-1">
+                <p className="font-medium mb-1">{tg.regenWarning}</p>
+                <div className="flex gap-2">
+                  <button onClick={doGenerate} className="px-3 py-1 bg-amber-500 hover:bg-amber-600 text-white rounded-md text-xs font-medium transition-colors">
+                    {tg.regenConfirm}
+                  </button>
+                  <button onClick={() => setConfirmRegen(false)} className="px-3 py-1 border border-amber-300 text-amber-700 rounded-md text-xs font-medium hover:bg-amber-100 transition-colors">
+                    {tg.regenCancel}
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 
@@ -159,27 +196,20 @@ export default function Generator() {
           </button>
         </div>
 
-        {/* Right panel */}
+        {/* Right: pipeline / status */}
         <div className="space-y-4">
-          {(running || step > 0) && (
+          {(running || step > 0) && !result && (
             <PipelineProgress currentStep={step} message={stepMsg} />
           )}
 
-          {done && lastAppId && (
-            <div className="bg-green-50 border border-green-200 rounded-xl p-5 text-center">
-              <CheckCircle2 className="text-green-500 mx-auto mb-3" size={32} />
-              <div className="font-semibold text-green-800 mb-1">{tg.done}</div>
-              <p className="text-sm text-green-700 mb-4">{tg.doneSub}</p>
-              <button
-                onClick={() => navigate(`/applications/${lastAppId}`)}
-                className="px-5 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg text-sm font-medium transition-colors"
-              >
-                {tg.viewResult}
-              </button>
+          {result && (
+            <div className="flex items-center gap-2 bg-green-50 border border-green-200 rounded-xl px-4 py-3">
+              <CheckCircle2 size={16} className="text-green-500 shrink-0" />
+              <span className="text-sm text-green-700 font-medium">{tg.done}</span>
             </div>
           )}
 
-          {!running && step === 0 && (
+          {!running && step === 0 && !result && (
             <div className="bg-gray-50 rounded-xl border border-dashed border-gray-200 p-6 text-center">
               <Wand2 className="text-gray-300 mx-auto mb-3" size={32} />
               <p className="text-sm text-gray-400">{tg.placeholder}</p>
@@ -187,6 +217,28 @@ export default function Generator() {
           )}
         </div>
       </div>
+
+      {/* Output — full width, shown after generation */}
+      {result && (
+        <div className="bg-white rounded-xl border border-gray-200 p-6">
+          <ResumeOutput
+            resume={result.resume}
+            coverLetter={result.coverLetter}
+            gaps={result.gaps}
+            candidateName={resumeStore.basics?.name}
+            onUpdateResume={val => {
+              setResult(r => ({ ...r, resume: val }))
+              setHasEdits(true)
+              if (lastAppId) updateApplication(lastAppId, { generatedResume: val })
+            }}
+            onUpdateCoverLetter={val => {
+              setResult(r => ({ ...r, coverLetter: val }))
+              setHasEdits(true)
+              if (lastAppId) updateApplication(lastAppId, { coverLetter: val })
+            }}
+          />
+        </div>
+      )}
     </div>
   )
 }

@@ -69,13 +69,15 @@ export default function Settings() {
 
   function handleExportResume() {
     const snapshot = resumeStore.getSnapshot()
+    const now = new Date().toISOString()
     const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `cvboost-resume-vault-${new Date().toISOString().slice(0, 10)}.json`
+    a.download = `cvboost-resume-vault-${now.slice(0, 10)}.json`
     a.click()
     URL.revokeObjectURL(url)
+    updateSettings({ lastExportedAt: now })
   }
 
   function handleImport(e) {
@@ -218,6 +220,34 @@ export default function Settings() {
       {/* Data Management */}
       <section className="bg-white rounded-xl border border-gray-200 p-6">
         <h2 className="font-semibold text-gray-800 mb-4">{ts.dataTitle}</h2>
+
+        {/* Backup reminder */}
+        {(() => {
+          const last = settings.lastExportedAt
+          if (!last) {
+            return (
+              <div className="flex items-center gap-2 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-4">
+                <AlertTriangle size={14} className="shrink-0" />
+                {ts.backupNever}
+              </div>
+            )
+          }
+          const days = Math.floor((Date.now() - new Date(last).getTime()) / 86400000)
+          if (days >= 7) {
+            return (
+              <div className="flex items-center gap-2 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-4">
+                <AlertTriangle size={14} className="shrink-0" />
+                {ts.backupOld?.replace('{days}', days)}
+              </div>
+            )
+          }
+          return (
+            <p className="text-xs text-gray-400 mb-4">
+              {ts.backupOk?.replace('{date}', new Date(last).toLocaleDateString())}
+            </p>
+          )
+        })()}
+
         <div className="flex flex-wrap gap-3">
           <button onClick={exportAll} className="flex items-center gap-2 px-4 py-2 border border-gray-300 rounded-lg text-sm text-gray-700 hover:bg-gray-50 transition-colors">
             <Download size={15} /> {ts.exportApps}

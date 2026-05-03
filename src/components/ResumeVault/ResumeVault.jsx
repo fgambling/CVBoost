@@ -6,13 +6,15 @@ import SkillSection from './SkillSection'
 import EducationSection from './EducationSection'
 import CertificationSection from './CertificationSection'
 import LayoutSection from './LayoutSection'
+import ImportPanel from './ImportPanel'
 import { useT } from '../../i18n'
-import { User, Briefcase, GraduationCap, Code2, Award, Wrench, LayoutDashboard } from 'lucide-react'
+import { User, Briefcase, GraduationCap, Code2, Award, Wrench, LayoutDashboard, FileUp } from 'lucide-react'
 
 export default function ResumeVault() {
   const t = useT()
   const tv = t.vault
-  const [activeTab, setActiveTab] = useState('basics')
+  const [activeTab, setActiveTab]     = useState('basics')
+  const [showImport, setShowImport]   = useState(false)
 
   const TABS = [
     { id: 'basics',         label: tv.tabs.basics,         icon: User,          component: BasicsSection },
@@ -29,7 +31,16 @@ export default function ResumeVault() {
 
   return (
     <div className="p-8">
-      <h1 className="text-2xl font-bold text-gray-900 mb-1">{tv.title}</h1>
+      {showImport && <ImportPanel onClose={() => setShowImport(false)} />}
+      <div className="flex items-start justify-between mb-1">
+        <h1 className="text-2xl font-bold text-gray-900">{tv.title}</h1>
+        <button
+          onClick={() => setShowImport(true)}
+          className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-brand-700 border border-brand-300 bg-brand-50 hover:bg-brand-100 rounded-lg transition-colors"
+        >
+          <FileUp size={14} /> {tv.import?.button || 'Import Resume'}
+        </button>
+      </div>
       <p className="text-gray-500 text-sm mb-6">{tv.subtitle}</p>
 
       <div className="flex gap-2 mb-6 border-b border-gray-200">

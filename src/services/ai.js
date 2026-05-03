@@ -44,7 +44,7 @@ async function callAI(provider, apiKey, userContent, systemPrompt, model) {
       },
       body: JSON.stringify({
         model: resolvedModel,
-        max_tokens: 4096,
+        max_tokens: 8192,
         system: systemPrompt,
         messages: [{ role: 'user', content: userContent }],
       }),
@@ -65,7 +65,7 @@ async function callAI(provider, apiKey, userContent, systemPrompt, model) {
       },
       body: JSON.stringify({
         model: resolvedModel,
-        max_tokens: 4096,
+        max_tokens: 8192,
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user',   content: userContent },
@@ -88,7 +88,7 @@ async function callAI(provider, apiKey, userContent, systemPrompt, model) {
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemPrompt }] },
           contents: [{ role: 'user', parts: [{ text: userContent }] }],
-          generationConfig: { maxOutputTokens: 4096 },
+          generationConfig: { maxOutputTokens: 8192 },
         }),
       }
     )
@@ -130,19 +130,26 @@ Output ONLY valid JSON with this shape:
 async function step2MatchAtoms(provider, apiKey, model, jdAnalysis, vault, language) {
   const system = `You are a resume strategist. The candidate's full work history will always be included in the resume.
 Your job is:
-1. Select EXACTLY ONE project from the candidate's project list that best matches the JD. Do not select more than one.
-2. For each experience, each bullet has an "id" and a "type" (general/frontend/backend/cloud/leadership/testing/agile/ai).
-   Select the bullet IDs that are most relevant to this JD. Always include all "general" bullets.
-   Typically select 4-6 bullets per experience. Put the most JD-relevant IDs first.
+1. Select the best-matching projects from the candidate's project list. Select EXACTLY ${vault.maxProjects || 1} project(s) — no more, no less. Rank them by relevance to the JD.
+2. For each experience, each bullet has an "id" and optionally "variants" (tech-specific rewrites, each with techTags).
+   Select the most relevant bullets. Typically 4-6 per experience. Put the most JD-relevant first.
+   For bullets WITH variants: pick the variant whose techTags best match the JD keywords (e.g. if JD mentions Java, pick the Java variant). Use variantId: null to use the default text.
+   For bullets WITHOUT variants: use variantId: null.
 3. Skills are stored as groups (category + skills list). Identify which individual skill names are most relevant to the JD.
 4. Identify any gaps between JD requirements and the candidate's background.
 
 NEVER fabricate any experience or skills.
 Output ONLY valid JSON:
 {
-  "selectedProject": { "id": "...", "relevanceNote": "why this project fits best" },
+  "selectedProjects": [{ "id": "...", "relevanceNote": "why this project fits" }],
   "experienceEmphasis": [
-    { "id": "experience id", "selectedBulletIds": ["bullet_id_1", "bullet_id_2", ...] }
+    {
+      "id": "experience id",
+      "selectedBullets": [
+        { "bulletId": "b1", "variantId": "v2_or_null" },
+        { "bulletId": "b2", "variantId": null }
+      ]
+    }
   ],
   "prioritySkills": ["skill names most relevant to JD, in order"],
   "selectedEducation": [{ "id": "..." }],
@@ -181,14 +188,16 @@ ${orderedSections}
 
 Notes on each section:
 - experience section: ALL experiences, in reverse chronological order
-- projects section: exactly 1 project — the one provided
+- projects section: include ONLY the provided selected projects, in the order given
+- IMPORTANT: if a section has no data (empty array, no content), omit that section entirely — do NOT output the section heading
 
 TAILORING RULES:
-1. Summary: micro-adjust wording to naturally incorporate the top JD keywords. Keep the same length and tone. Do not invent new claims.
+1. Summary: start from the candidate's base summary provided below. Micro-adjust wording to naturally incorporate the top JD keywords. Keep the same length and tone. Do not invent new claims. If no base summary is provided, write one from the candidate's experience.
 2. Skills: output each skill group exactly as "**Category:** skill1, skill2, skill3". Keep every group and every skill. Within each group, list prioritySkills first, then the rest. Do not add or remove any skills.
-3. Work Experience: include ALL experiences. Each experience already has its bullets pre-selected and ordered. Use them in the order given. You may lightly rephrase a bullet to better match a JD keyword, but only if the original content supports it — do not invent metrics or outcomes. Strip the [type] prefix from bullets before outputting.
-4. Project: include only the single provided project. Keep its description factual.
+3. Work Experience: include ALL experiences. Each experience already has its bullets pre-selected and ordered. Use them in the order given. You may lightly rephrase a bullet to better match a JD keyword, but only if the original content supports it — do not invent metrics or outcomes.
+4. Projects: include only the provided selected projects in order. Keep descriptions factual.
 5. Education: include as-is.
+6. Certifications: only include if certifications data is non-empty. If empty, skip the section entirely.
 
 Do NOT invent experience, qualifications, or metrics not present in the candidate data.
 ${langNote}
@@ -199,9 +208,9 @@ Output ONLY valid JSON:
   "coverLetter": "full cover letter in plain text"
 }`
 
-  const selectedProject = matchResult.selectedProject
-    ? vault.projects.find(p => p.id === matchResult.selectedProject.id)
-    : null
+  const selectedProjects = (matchResult.selectedProjects || [])
+    .map(sel => vault.projects.find(p => p.id === sel.id))
+    .filter(Boolean)
 
   const selectedEdu = (matchResult.selectedEducation || [])
     .map(sel => vault.education.find(e => e.id === sel.id))
@@ -211,26 +220,31 @@ Output ONLY valid JSON:
     .map(sel => vault.certifications.find(c => c.id === sel.id))
     .filter(Boolean)
 
-  // Build experience content: only selected bullets per experience
+  // Build experience content: resolve variant texts, only include selected bullets
   const experiencesForPrompt = vault.experiences.map(exp => {
     const emphasis = (matchResult.experienceEmphasis || []).find(e => e.id === exp.id)
-    let bullets = []
-    if (exp.bullets && exp.bullets.length > 0) {
-      if (emphasis?.selectedBulletIds?.length > 0) {
-        // Ordered by selection, then append any remaining general bullets not selected
-        const selectedIds = emphasis.selectedBulletIds
-        const selectedBullets = selectedIds.map(id => exp.bullets.find(b => b.id === id)).filter(Boolean)
-        bullets = selectedBullets
-      } else {
-        bullets = exp.bullets
-      }
-    }
-    // Format bullets as string for the prompt
-    const descriptionText = bullets.length > 0
-      ? bullets.map(b => `- [${b.type}] ${b.text}`).join('\n')
-      : (exp.description || '')
+    let descriptionText = ''
 
-    return { ...exp, descriptionFormatted: descriptionText, bullets: undefined, description: undefined }
+    if (exp.bullets && exp.bullets.length > 0) {
+      const selected = emphasis?.selectedBullets
+      const bulletsToUse = selected?.length > 0
+        ? selected.map(sel => {
+            const bullet = exp.bullets.find(b => b.id === sel.bulletId)
+            if (!bullet) return null
+            // Resolve variant text if a variantId is specified
+            const text = sel.variantId
+              ? (bullet.variants?.find(v => v.id === sel.variantId)?.text || bullet.text)
+              : bullet.text
+            return { text }
+          }).filter(Boolean)
+        : exp.bullets.map(b => ({ text: b.text }))
+
+      descriptionText = bulletsToUse.map(b => `- ${b.text}`).join('\n')
+    } else {
+      descriptionText = exp.description || ''
+    }
+
+    return { ...exp, descriptionFormatted: descriptionText, bullets: undefined, description: undefined, variants: undefined }
   })
 
   const content = `Target Role: ${jobInfo.role} at ${jobInfo.company}
@@ -241,6 +255,9 @@ ${JSON.stringify(jdAnalysis, null, 2)}
 Candidate Basics:
 ${JSON.stringify(vault.basics, null, 2)}
 
+Candidate Base Summary (micro-adjust this for the JD):
+${vault.summary || '(none provided — write from experience)'}
+
 All Work Experiences with selected bullets (include ALL experiences, use the provided bullets as-is):
 ${JSON.stringify(experiencesForPrompt, null, 2)}
 
@@ -249,8 +266,8 @@ Keep all groups and all skills. Within each group, list prioritySkills first, th
 ${JSON.stringify(vault.skillGroups, null, 2)}
 Priority Skills (list these first within their groups): ${JSON.stringify(matchResult.prioritySkills || [], null, 2)}
 
-Selected Project (include ONLY this one):
-${JSON.stringify(selectedProject, null, 2)}
+Selected Projects (include ONLY these, in the order given):
+${JSON.stringify(selectedProjects, null, 2)}
 
 Education:
 ${JSON.stringify(selectedEdu, null, 2)}
@@ -359,13 +376,88 @@ function splitIntoBullets(text) {
     .filter(Boolean)
 }
 
-// Main pipeline
-export async function runPipeline({ provider, apiKey, model, jd, company, role, language, vault, onProgress }) {
-  onProgress(1, 'Analyzing job description...')
-  const jdAnalysis = await step1AnalyzeJD(provider, apiKey, model, jd, language)
+// Parse pasted skills text into skill groups
+export async function parseSkillsText(provider, apiKey, model, text) {
+  const system = `You are a resume parser. Extract skill categories and their skills from the provided text.
+Output ONLY valid JSON — no markdown, no explanation:
+{
+  "skillGroups": [
+    { "category": "Category Name", "skills": ["skill1", "skill2", "skill3"] },
+    ...
+  ]
+}
+Preserve the original category names exactly as written. Each skill should be a clean individual item.
+If a line has format "Category: skill1, skill2", parse accordingly.`
+  const raw = await callAI(provider, apiKey, `Parse these skills:\n\n${text}`, system, model)
+  const match = raw.match(/\{[\s\S]*\}/)
+  if (!match) throw new Error('parse failed')
+  return JSON.parse(match[0])
+}
 
-  onProgress(2, 'Selecting best-fit project and identifying emphasis...')
-  const matchResult = await step2MatchAtoms(provider, apiKey, model, jdAnalysis, vault, language)
+// Parse a full resume text into all vault sections at once
+export async function parseFullResume(provider, apiKey, model, text) {
+  const system = `You are a resume parser. Extract all sections from the provided resume.
+Output ONLY valid JSON — no markdown, no explanation:
+{
+  "basics": {
+    "name": "", "email": "", "phone": "", "location": "",
+    "linkedin": "", "github": "", "website": ""
+  },
+  "summary": "professional summary paragraph or empty string",
+  "experiences": [
+    {
+      "company": "", "title": "", "startDate": "YYYY-MM or YYYY", "endDate": "YYYY-MM or YYYY or Present",
+      "location": "", "tech": ["tech1", "tech2"],
+      "bullets": [{ "id": "b1", "text": "bullet text", "variants": [] }]
+    }
+  ],
+  "projects": [
+    {
+      "name": "", "role": "", "tech": ["tech1"],
+      "startDate": "YYYY-MM or YYYY", "endDate": "YYYY-MM or YYYY or Present",
+      "link": "", "bullets": ["bullet text as plain string"]
+    }
+  ],
+  "skillGroups": [
+    { "category": "Category Name", "skills": ["skill1", "skill2"] }
+  ],
+  "education": [
+    { "school": "", "degree": "", "major": "", "startDate": "YYYY-MM or YYYY", "endDate": "YYYY-MM or YYYY", "gpa": "", "notes": "" }
+  ],
+  "certifications": [
+    { "name": "", "issuer": "", "date": "YYYY-MM or YYYY" }
+  ]
+}
+Rules:
+- Experiences and projects must be in reverse chronological order (newest first)
+- Each experience bullet must have id (e.g. "b1", "b2"), text, and variants: []
+- Project bullets are plain strings, not objects
+- Use empty string for missing fields, empty arrays for missing lists
+- If no summary section exists, return empty string`
+  const raw = await callAI(provider, apiKey, `Parse this resume:\n\n${text}`, system, model)
+  const match = raw.match(/\{[\s\S]*\}/)
+  if (!match) throw new Error('parse failed')
+  return JSON.parse(match[0])
+}
+
+// Main pipeline — supports resuming from a cached step via `startFrom` and `cache`
+export async function runPipeline({ provider, apiKey, model, jd, company, role, language, vault, onProgress, startFrom = 1, cache = {} }) {
+  let jdAnalysis  = cache.jdAnalysis  || null
+  let matchResult = cache.matchResult || null
+
+  if (startFrom <= 1) {
+    onProgress(1, 'Analyzing job description...')
+    jdAnalysis = await step1AnalyzeJD(provider, apiKey, model, jd, language)
+  } else {
+    onProgress(1, 'Skipped (cached)')
+  }
+
+  if (startFrom <= 2) {
+    onProgress(2, 'Selecting best-fit project and identifying emphasis...')
+    matchResult = await step2MatchAtoms(provider, apiKey, model, jdAnalysis, vault, language)
+  } else {
+    onProgress(2, 'Skipped (cached)')
+  }
 
   onProgress(3, 'Generating resume and cover letter...')
   const generated = await step3Generate(provider, apiKey, model, jdAnalysis, matchResult, vault, { company, role }, language)

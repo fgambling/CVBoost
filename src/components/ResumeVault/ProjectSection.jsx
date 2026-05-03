@@ -294,12 +294,36 @@ function ProjectCard({ proj, onUpdate, onDelete, tp }) {
 }
 
 export default function ProjectSection() {
-  const { projects, addProject, updateProject, deleteProject } = useResumeStore()
+  const { projects, addProject, updateProject, deleteProject, maxProjects, setMaxProjects } = useResumeStore()
   const t  = useT()
   const tp = t.project
+  const total = projects.length
 
   return (
     <div className="space-y-3">
+      {/* Max projects selector */}
+      {total > 0 && (
+        <div className="flex items-center gap-3 pb-3 border-b border-gray-100">
+          <span className="text-xs font-medium text-gray-500">{tp.maxProjectsLabel}</span>
+          <div className="flex gap-1">
+            {Array.from({ length: Math.min(total, 3) }, (_, i) => i + 1).map(n => (
+              <button
+                key={n}
+                onClick={() => setMaxProjects(n)}
+                className={`w-8 h-8 rounded-lg text-sm font-medium transition-colors ${
+                  maxProjects === n
+                    ? 'bg-brand-600 text-white'
+                    : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
+                }`}
+              >
+                {n}
+              </button>
+            ))}
+          </div>
+          <span className="text-xs text-gray-400">/ {total} total</span>
+        </div>
+      )}
+
       {projects.length === 0 && (
         <p className="text-sm text-gray-400 py-2">{tp.empty}</p>
       )}

@@ -1,47 +1,86 @@
-import { useState } from 'react'
-import { Copy, Check } from 'lucide-react'
-import { useT } from '../../i18n'
+import { useEffect, useRef, useState } from 'react'
+import { Copy, Check, Printer } from 'lucide-react'
 
-function CopyButton({ text, t }) {
+function printResume(html, name) {
+  const win = window.open('', '_blank')
+  win.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8">
+<title>${name || 'Resume'}</title>
+<style>
+  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:780px;margin:32px auto;font-size:11.5pt;line-height:1.55;color:#111;padding:0 24px}
+  h1{font-size:20pt;margin:0 0 4px}
+  h2{font-size:12pt;border-bottom:1px solid #ccc;padding-bottom:3px;margin:18px 0 6px}
+  h3{font-size:11pt;margin:10px 0 3px}
+  p{margin:3px 0}
+  ul,ol{margin:4px 0;padding-left:22px}
+  li{margin:2px 0}
+  strong{font-weight:600}
+  @media print{body{margin:16px;padding:0}}
+</style></head><body>${html}</body></html>`)
+  win.document.close()
+  setTimeout(() => { win.print() }, 300)
+}
+import { useT } from '../../i18n'
+import RichEditor, { htmlToPlainText } from './RichEditor'
+
+function CopyButton({ getText, t }) {
   const [copied, setCopied] = useState(false)
   function handleCopy() {
-    navigator.clipboard.writeText(text)
+    navigator.clipboard.writeText(getText())
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
   return (
-    <button
-      onClick={handleCopy}
-      className="flex items-center gap-1 text-xs text-gray-400 hover:text-gray-700 transition-colors"
-    >
+    <button onClick={handleCopy} className="flex items-center gap-1 text-xs text-gray-400 hover:text-gray-700 transition-colors">
       {copied ? <><Check size={13} /> {t.copied}</> : <><Copy size={13} /> {t.copy}</>}
     </button>
   )
 }
 
-function MarkdownRenderer({ content }) {
-  const html = content
-    .replace(/^### (.+)$/gm, '<h3 class="text-sm font-bold text-gray-800 mt-4 mb-1">$1</h3>')
-    .replace(/^## (.+)$/gm,  '<h2 class="text-base font-bold text-gray-900 mt-5 mb-1 border-b border-gray-200 pb-1">$1</h2>')
-    .replace(/^# (.+)$/gm,   '<h1 class="text-lg font-bold text-gray-900 mb-2">$1</h1>')
-    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*(.+?)\*/g,    '<em>$1</em>')
-    .replace(/^- (.+)$/gm,   '<li class="ml-4 text-sm text-gray-700 list-disc">$1</li>')
-    .replace(/^(\d+)\. (.+)$/gm, '<li class="ml-4 text-sm text-gray-700 list-decimal">$2</li>')
-    .replace(/\n\n/g, '<br/>')
-
+function AutoSaveIndicator({ show, label }) {
   return (
-    <div
-      className="prose-sm max-w-none text-gray-800 leading-relaxed"
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
+    <span className={`text-xs text-green-500 transition-opacity duration-300 ${show ? 'opacity-100' : 'opacity-0'}`}>
+      <Check size={11} className="inline mr-0.5" />{label}
+    </span>
   )
 }
 
-export default function ResumeOutput({ resume, coverLetter, gaps }) {
-  const t = useT()
+export default function ResumeOutput({ resume, coverLetter, gaps, onUpdateResume, onUpdateCoverLetter, candidateName }) {
+  const t  = useT()
   const to = t.output
   const [tab, setTab] = useState('resume')
+
+  const [localResume, setLocalResume] = useState(resume || '')
+  const [localCover,  setLocalCover]  = useState(coverLetter || '')
+  const [savedResume, setSavedResume] = useState(false)
+  const [savedCover,  setSavedCover]  = useState(false)
+
+  useEffect(() => { setLocalResume(resume || '') },     [resume])
+  useEffect(() => { setLocalCover(coverLetter || '') }, [coverLetter])
+
+  const resumeTimer = useRef(null)
+  const coverTimer  = useRef(null)
+
+  function handleResumeChange(val) {
+    setLocalResume(val)
+    if (!onUpdateResume) return
+    clearTimeout(resumeTimer.current)
+    resumeTimer.current = setTimeout(() => {
+      onUpdateResume(val)
+      setSavedResume(true)
+      setTimeout(() => setSavedResume(false), 2000)
+    }, 600)
+  }
+
+  function handleCoverChange(val) {
+    setLocalCover(val)
+    if (!onUpdateCoverLetter) return
+    clearTimeout(coverTimer.current)
+    coverTimer.current = setTimeout(() => {
+      onUpdateCoverLetter(val)
+      setSavedCover(true)
+      setTimeout(() => setSavedCover(false), 2000)
+    }, 600)
+  }
 
   const tabs = [
     { id: 'resume', label: to.resume },
@@ -63,9 +102,7 @@ export default function ResumeOutput({ resume, coverLetter, gaps }) {
             key={tb.id}
             onClick={() => setTab(tb.id)}
             className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
-              tab === tb.id
-                ? 'border-brand-600 text-brand-700'
-                : 'border-transparent text-gray-500 hover:text-gray-800'
+              tab === tb.id ? 'border-brand-600 text-brand-700' : 'border-transparent text-gray-500 hover:text-gray-800'
             }`}
           >
             {tb.label}
@@ -73,15 +110,27 @@ export default function ResumeOutput({ resume, coverLetter, gaps }) {
         ))}
       </div>
 
+      {/* ── Resume ── */}
       {tab === 'resume' && (
         <div>
-          <div className="flex justify-between items-center mb-3">
-            <span className="text-xs text-gray-400">{to.markdownFmt}</span>
-            <CopyButton text={resume || ''} t={to} />
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-gray-400">Select text to format</span>
+              <AutoSaveIndicator show={savedResume} label={to.autoSaved} />
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => printResume(localResume, candidateName)}
+                className="flex items-center gap-1 text-xs text-gray-400 hover:text-gray-700 transition-colors"
+              >
+                <Printer size={13} /> {to.exportPdf}
+              </button>
+              <CopyButton getText={() => htmlToPlainText(localResume)} t={to} />
+            </div>
           </div>
-          {resume ? (
-            <div className="bg-white border border-gray-200 rounded-xl p-6 min-h-64">
-              <MarkdownRenderer content={resume} />
+          {localResume ? (
+            <div className="border border-gray-200 rounded-xl p-6 bg-white">
+              <RichEditor content={localResume} onChange={handleResumeChange} />
             </div>
           ) : (
             <div className="bg-gray-50 rounded-xl border border-dashed border-gray-200 p-8 text-center text-sm text-gray-400">
@@ -91,24 +140,26 @@ export default function ResumeOutput({ resume, coverLetter, gaps }) {
         </div>
       )}
 
+      {/* ── Cover Letter ── */}
       {tab === 'cover' && (
         <div>
-          <div className="flex justify-between items-center mb-3">
-            <span className="text-xs text-gray-400">{to.plainText}</span>
-            <CopyButton text={coverLetter || ''} t={to} />
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-gray-400">{to.plainText}</span>
+              <AutoSaveIndicator show={savedCover} label={to.autoSaved} />
+            </div>
+            <CopyButton getText={() => localCover} t={to} />
           </div>
-          {coverLetter ? (
-            <div className="bg-white border border-gray-200 rounded-xl p-6 whitespace-pre-wrap text-sm text-gray-800 leading-relaxed min-h-64">
-              {coverLetter}
-            </div>
-          ) : (
-            <div className="bg-gray-50 rounded-xl border border-dashed border-gray-200 p-8 text-center text-sm text-gray-400">
-              {to.noCover}
-            </div>
-          )}
+          <textarea
+            value={localCover}
+            onChange={e => handleCoverChange(e.target.value)}
+            placeholder={to.noCover}
+            className="w-full min-h-[400px] border border-gray-200 rounded-xl p-5 text-sm text-gray-800 leading-relaxed resize-y focus:outline-none focus:ring-2 focus:ring-brand-400 bg-white scrollbar-thin"
+          />
         </div>
       )}
 
+      {/* ── Gap Analysis ── */}
       {tab === 'gaps' && (
         <div className="space-y-3">
           {!gaps || gaps.length === 0 ? (
@@ -128,12 +179,8 @@ export default function ResumeOutput({ resume, coverLetter, gaps }) {
                     {g.severity}
                   </span>
                 </div>
-                {g.gap && g.gap !== g.requirement && (
-                  <p className="text-xs mb-2 opacity-80">{g.gap}</p>
-                )}
-                {g.action && (
-                  <div className="text-xs font-medium mt-1">💡 {g.action}</div>
-                )}
+                {g.gap && g.gap !== g.requirement && <p className="text-xs mb-2 opacity-80">{g.gap}</p>}
+                {g.action && <div className="text-xs font-medium mt-1">💡 {g.action}</div>}
               </div>
             ))
           )}

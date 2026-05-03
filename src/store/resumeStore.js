@@ -38,8 +38,8 @@ function migrateSkills(skills) {
 }
 
 function save(state) {
-  const { basics, experiences, projects, skillGroups, certifications, education, sectionOrder } = state
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ basics, experiences, projects, skillGroups, certifications, education, sectionOrder }))
+  const { basics, summary, experiences, projects, skillGroups, certifications, education, sectionOrder, maxProjects } = state
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ basics, summary, experiences, projects, skillGroups, certifications, education, sectionOrder, maxProjects }))
 }
 
 function uid() {
@@ -52,22 +52,29 @@ export function descriptionToBullets(description) {
   return description.split('\n')
     .map(l => l.replace(/^-\s*/, '').trim())
     .filter(Boolean)
-    .map(text => ({ id: uid(), text, type: 'general' }))
+    .map(text => ({ id: uid(), text, variants: [] }))
 }
 
 const saved = load()
 
 export const useResumeStore = create((set, get) => ({
   basics:         saved?.basics         ?? { ...defaultBasics },
+  summary:        saved?.summary        ?? '',
   experiences:    saved?.experiences    ?? [],
   projects:       saved?.projects       ?? [],
   skillGroups:    saved?.skillGroups    ?? migrateSkills(saved?.skills ?? []),
   certifications: saved?.certifications ?? [],
   education:      saved?.education      ?? [],
+  maxProjects:    Math.min(saved?.maxProjects ?? 1, 3),
   sectionOrder:   saved?.sectionOrder   ?? [...DEFAULT_SECTION_ORDER],
 
   setBasics(basics) {
     set({ basics })
+    save(get())
+  },
+
+  setSummary(summary) {
+    set({ summary })
     save(get())
   },
 
@@ -115,6 +122,26 @@ export const useResumeStore = create((set, get) => ({
     set(s => ({ skillGroups: s.skillGroups.filter(g => g.id !== id) }))
     save(get())
   },
+  reorderSkillGroups(groups) {
+    set({ skillGroups: groups })
+    save(get())
+  },
+  // Merge parsed groups atomically — new groups always appended to end
+  mergeSkillGroups(parsedGroups) {
+    set(s => {
+      const groups = [...s.skillGroups]
+      parsedGroups.forEach(parsed => {
+        const idx = groups.findIndex(g => g.category.toLowerCase() === parsed.category.toLowerCase())
+        if (idx >= 0) {
+          groups[idx] = { ...groups[idx], skills: [...new Set([...groups[idx].skills, ...parsed.skills])] }
+        } else {
+          groups.push({ id: uid(), category: parsed.category, skills: parsed.skills })
+        }
+      })
+      return { skillGroups: groups }
+    })
+    save(get())
+  },
 
   // --- Certifications ---
   addCertification(cert) {
@@ -146,13 +173,57 @@ export const useResumeStore = create((set, get) => ({
     save(get())
   },
 
+  bulkImport(parsed) {
+    function uid2() { return Math.random().toString(36).slice(2) + Date.now().toString(36) }
+    const experiences = (parsed.experiences || []).map(e => ({
+      id: uid2(), company: e.company || '', title: e.title || '',
+      startDate: e.startDate || '', endDate: e.endDate || '', location: e.location || '',
+      tech: e.tech || [],
+      bullets: (e.bullets || []).map((b, i) => ({
+        id: b.id || `b${i + 1}`,
+        text: typeof b === 'string' ? b : (b.text || ''),
+        variants: b.variants || [],
+      })),
+    }))
+    const projects = (parsed.projects || []).map(p => ({
+      id: uid2(), name: p.name || '', role: p.role || '', tech: p.tech || [],
+      startDate: p.startDate || '', endDate: p.endDate || '', link: p.link || '',
+      bullets: (p.bullets || []).map(b => typeof b === 'string' ? b : (b.text || '')),
+    }))
+    const skillGroups = (parsed.skillGroups || []).map(g => ({
+      id: uid2(), category: g.category || '', skills: g.skills || [],
+    }))
+    const education = (parsed.education || []).map(e => ({
+      id: uid2(), school: e.school || '', degree: e.degree || '', major: e.major || '',
+      startDate: e.startDate || '', endDate: e.endDate || '', gpa: e.gpa || '', notes: e.notes || '',
+    }))
+    const certifications = (parsed.certifications || []).map(c => ({
+      id: uid2(), name: c.name || '', issuer: c.issuer || '', date: c.date || '',
+    }))
+    set(s => ({
+      basics: parsed.basics ? { ...s.basics, ...parsed.basics } : s.basics,
+      summary: parsed.summary || s.summary,
+      experiences: experiences.length ? experiences : s.experiences,
+      projects:    projects.length    ? projects    : s.projects,
+      skillGroups: skillGroups.length ? skillGroups : s.skillGroups,
+      education:   education.length   ? education   : s.education,
+      certifications: certifications.length ? certifications : s.certifications,
+    }))
+    save(get())
+  },
+
   setSectionOrder(order) {
     set({ sectionOrder: order })
     save(get())
   },
 
+  setMaxProjects(n) {
+    set({ maxProjects: Math.min(n, 3) })
+    save(get())
+  },
+
   getSnapshot() {
-    const { basics, experiences, projects, skillGroups, certifications, education, sectionOrder } = get()
-    return { basics, experiences, projects, skillGroups, certifications, education, sectionOrder }
+    const { basics, summary, experiences, projects, skillGroups, certifications, education, sectionOrder, maxProjects } = get()
+    return { basics, summary, experiences, projects, skillGroups, certifications, education, sectionOrder, maxProjects }
   },
 }))

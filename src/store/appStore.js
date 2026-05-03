@@ -104,16 +104,20 @@ export const useAppStore = create((set, get) => ({
   // --- Export ---
   exportAll() {
     const { applications, settings } = get()
+    const now = new Date().toISOString()
     const blob = new Blob(
-      [JSON.stringify({ applications, exportedAt: new Date().toISOString() }, null, 2)],
+      [JSON.stringify({ applications, exportedAt: now }, null, 2)],
       { type: 'application/json' }
     )
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `cvboost-backup-${new Date().toISOString().slice(0, 10)}.json`
+    a.download = `cvboost-backup-${now.slice(0, 10)}.json`
     a.click()
     URL.revokeObjectURL(url)
+    const newSettings = { ...settings, lastExportedAt: now }
+    set({ settings: newSettings })
+    saveSettings(newSettings)
   },
 
   importAll(data) {
