@@ -133,7 +133,7 @@ export const useAppStore = create((set, get) => ({
     const today = new Date().toISOString().slice(0, 10)
     const todayCount = apps.filter(a => a.appliedAt?.slice(0, 10) === today && a.status !== 'drafting').length
     const totalApplied = apps.filter(a => a.status !== 'drafting').length
-    const repliedCount = apps.filter(a => ['replied', 'interview', 'offer'].includes(a.status)).length
+    const progressCount = apps.filter(a => ['interview', 'offer'].includes(a.status)).length
     const byStatus = {}
     apps.forEach(a => {
       byStatus[a.status] = (byStatus[a.status] || 0) + 1
@@ -142,8 +142,8 @@ export const useAppStore = create((set, get) => ({
       total: apps.length,
       todayCount,
       totalApplied,
-      repliedCount,
-      replyRate: totalApplied > 0 ? Math.round((repliedCount / totalApplied) * 100) : 0,
+      progressCount,
+      progressRate: totalApplied > 0 ? Math.round((progressCount / totalApplied) * 100) : 0,
       byStatus,
     }
   },

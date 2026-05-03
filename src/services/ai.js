@@ -193,19 +193,40 @@ Notes on each section:
 
 TAILORING RULES:
 1. Summary: start from the candidate's base summary provided below. Micro-adjust wording to naturally incorporate the top JD keywords. Keep the same length and tone. Do not invent new claims. If no base summary is provided, write one from the candidate's experience.
-2. Skills: output each skill group exactly as "**Category:** skill1, skill2, skill3". Keep every group and every skill. Within each group, list prioritySkills first, then the rest. Do not add or remove any skills.
-3. Work Experience: include ALL experiences. Each experience already has its bullets pre-selected and ordered. Use them in the order given. You may lightly rephrase a bullet to better match a JD keyword, but only if the original content supports it — do not invent metrics or outcomes.
-4. Projects: include only the provided selected projects in order. Keep descriptions factual.
-5. Education: include as-is.
-6. Certifications: only include if certifications data is non-empty. If empty, skip the section entirely.
+
+2. Skills: output each skill group as a SEPARATE PARAGRAPH (blank line between groups). Format: **Category Name:** skill1, skill2, skill3. Keep every group and every skill. Within each group, list prioritySkills first, then the rest. Do not add or remove any skills. Do not use bullet points or dashes.
+
+3. Work Experience: include ALL experiences in reverse chronological order. Format each entry EXACTLY as follows (blank line before each new entry):
+### [Job Title] | [Mon. YYYY] – [Mon. YYYY or Present]
+**[Company Name · Location]** (omit location part if location is empty)
+Technologies: tech1, tech2, tech3 (omit this line entirely if the tech list is empty; list JD-emphasized technologies first within the provided tech list)
+- bullet 1
+- bullet 2
+Date format rule: use 3-letter abbreviated month + period + 4-digit year (e.g. Jan. 2022, Mar. 2023). Use "Present" for ongoing roles. If only a year is available (no month), use the year alone.
+You may lightly rephrase a bullet to better match a JD keyword, but only if the original content supports it — never invent metrics or outcomes.
+
+4. Projects: include only the provided selected projects in order. Format each entry as:
+### [Project Name] | [Mon. YYYY] – [Mon. YYYY or Present] (omit dates if unavailable)
+**[Role]** (omit if empty)
+Technologies: tech1, tech2 (omit if empty; output the project's tech list EXACTLY as provided in the data — do not reorder or modify it)
+- bullet 1
+
+5. Education: format each entry as:
+### [School Name] | [Start Year] – [End Year]
+**[Degree, Major]**
+Include GPA or notes on the next line only if non-empty.
+
+6. Certifications: only include if certifications data is non-empty. If empty, skip the section entirely. Format: **[Name]** — [Issuer], [Mon. YYYY].
 
 Do NOT invent experience, qualifications, or metrics not present in the candidate data.
 ${langNote}
 
+Cover letter rules: write in plain paragraphs only — NO markdown, NO bullet points, NO bold/italic markers, NO headers. Use line breaks between paragraphs.
+
 Output ONLY valid JSON:
 {
   "resume": "full resume in markdown format",
-  "coverLetter": "full cover letter in plain text"
+  "coverLetter": "cover letter as plain text paragraphs separated by \\n\\n"
 }`
 
   const selectedProjects = (matchResult.selectedProjects || [])
@@ -278,7 +299,17 @@ ${JSON.stringify(selectedCerts, null, 2)}`
   const text = await callAI(provider, apiKey, content, system, model)
   const match = text.match(/\{[\s\S]*\}/)
   if (!match) throw new Error('Step 3: failed to parse generation JSON')
-  return JSON.parse(match[0])
+  const result = JSON.parse(match[0])
+  // Strip any markdown bold/italic markers the AI may have added to the cover letter
+  if (result.coverLetter) {
+    result.coverLetter = result.coverLetter
+      .replace(/\*\*\*(.+?)\*\*\*/g, '$1')
+      .replace(/\*\*(.+?)\*\*/g, '$1')
+      .replace(/\*(.+?)\*/g, '$1')
+      .replace(/__(.+?)__/g, '$1')
+      .replace(/_(.+?)_/g, '$1')
+  }
+  return result
 }
 
 // Step 4: Gap analysis

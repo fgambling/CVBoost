@@ -66,7 +66,7 @@
  */
 
 /**
- * @typedef {'drafting'|'applied'|'replied'|'interview'|'offer'|'rejected'} ApplicationStatus
+ * @typedef {'drafting'|'applied'|'interview'|'offer'|'rejected'} ApplicationStatus
  */
 
 /**
@@ -96,10 +96,9 @@ export const SKILL_CATEGORIES = {
 export const APPLICATION_STATUSES = {
   drafting:  { label: 'Draft',      color: 'bg-gray-100 text-gray-600' },
   applied:   { label: 'Applied',    color: 'bg-blue-100 text-blue-700' },
-  replied:   { label: 'Replied',    color: 'bg-yellow-100 text-yellow-700' },
   interview: { label: 'Interview',  color: 'bg-purple-100 text-purple-700' },
   offer:     { label: 'Offer',      color: 'bg-green-100 text-green-700' },
   rejected:  { label: 'Rejected',   color: 'bg-red-100 text-red-600' },
 }
 
-export const STATUS_FLOW = ['drafting', 'applied', 'replied', 'interview', 'offer', 'rejected']
+export const STATUS_FLOW = ['drafting', 'applied', 'interview', 'offer', 'rejected']

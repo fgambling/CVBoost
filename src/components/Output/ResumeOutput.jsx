@@ -1,7 +1,28 @@
 import { useEffect, useRef, useState } from 'react'
-import { Copy, Check, Printer } from 'lucide-react'
+import { Copy, Check, Printer, Highlighter } from 'lucide-react'
 
 function printResume(html, name) {
+  // Post-process h3 elements containing ' | ' into flex title/date rows
+  const parser = new DOMParser()
+  const doc = parser.parseFromString(html, 'text/html')
+  doc.querySelectorAll('h3').forEach(h3 => {
+    const idx = h3.textContent.indexOf(' | ')
+    if (idx < 0) return
+    const title = h3.textContent.slice(0, idx)
+    const date  = h3.textContent.slice(idx + 3)
+    const wrapper = doc.createElement('div')
+    wrapper.className = 'entry-row'
+    const titleEl = doc.createElement('span')
+    titleEl.className = 'entry-title'
+    titleEl.textContent = title
+    const dateEl = doc.createElement('span')
+    dateEl.className = 'entry-date'
+    dateEl.textContent = date
+    wrapper.append(titleEl, dateEl)
+    h3.replaceWith(wrapper)
+  })
+  const processed = doc.body.innerHTML
+
   const win = window.open('', '_blank')
   win.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8">
 <title>${name || 'Resume'}</title>
@@ -9,16 +30,50 @@ function printResume(html, name) {
   body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:780px;margin:32px auto;font-size:11.5pt;line-height:1.55;color:#111;padding:0 24px}
   h1{font-size:20pt;margin:0 0 4px}
   h2{font-size:12pt;border-bottom:1px solid #ccc;padding-bottom:3px;margin:18px 0 6px}
-  h3{font-size:11pt;margin:10px 0 3px}
+  .entry-row{display:flex;justify-content:space-between;align-items:baseline;margin:14px 0 2px}
+  .entry-title{font-size:11pt;font-weight:600}
+  .entry-date{font-size:10pt;color:#555;font-weight:400}
   p{margin:3px 0}
   ul,ol{margin:4px 0;padding-left:22px}
   li{margin:2px 0}
   strong{font-weight:600}
+  em{color:#555}
   @media print{body{margin:16px;padding:0}}
-</style></head><body>${html}</body></html>`)
+</style></head><body>${processed}</body></html>`)
   win.document.close()
   setTimeout(() => { win.print() }, 300)
 }
+
+function printCoverLetter(text, name) {
+  const escaped = text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\n/g, '<br>')
+  const win = window.open('', '_blank')
+  win.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8">
+<title>${name ? `Cover Letter — ${name}` : 'Cover Letter'}</title>
+<style>
+  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:680px;margin:48px auto;font-size:11.5pt;line-height:1.7;color:#111;padding:0 24px}
+  @media print{body{margin:24px;padding:0}}
+</style></head><body>${escaped}</body></html>`)
+  win.document.close()
+  setTimeout(() => { win.print() }, 300)
+}
+
+// Highlight keywords in plain text, returns array of React nodes.
+// split() with a capturing group puts matches at odd indices.
+function highlightText(text, keywords) {
+  if (!keywords?.length || !text) return [text]
+  const escaped = keywords.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  const regex = new RegExp(`(${escaped.join('|')})`, 'gi')
+  return text.split(regex).map((part, i) =>
+    i % 2 === 1
+      ? <mark key={i} className="bg-yellow-200 text-yellow-900 rounded-sm px-0.5">{part}</mark>
+      : part
+  )
+}
+
 import { useT } from '../../i18n'
 import RichEditor, { htmlToPlainText } from './RichEditor'
 
@@ -44,7 +99,7 @@ function AutoSaveIndicator({ show, label }) {
   )
 }
 
-export default function ResumeOutput({ resume, coverLetter, gaps, onUpdateResume, onUpdateCoverLetter, candidateName }) {
+export default function ResumeOutput({ resume, coverLetter, gaps, onUpdateResume, onUpdateCoverLetter, candidateName, keywords, headerAction }) {
   const t  = useT()
   const to = t.output
   const [tab, setTab] = useState('resume')
@@ -53,8 +108,13 @@ export default function ResumeOutput({ resume, coverLetter, gaps, onUpdateResume
   const [localCover,  setLocalCover]  = useState(coverLetter || '')
   const [savedResume, setSavedResume] = useState(false)
   const [savedCover,  setSavedCover]  = useState(false)
+  const [highlighted, setHighlighted] = useState(false)
+  const [editorKey,   setEditorKey]   = useState(0)
 
-  useEffect(() => { setLocalResume(resume || '') },     [resume])
+  useEffect(() => {
+    setLocalResume(resume || '')
+    setEditorKey(k => k + 1)   // remount editor so Tiptap starts fresh
+  }, [resume])
   useEffect(() => { setLocalCover(coverLetter || '') }, [coverLetter])
 
   const resumeTimer = useRef(null)
@@ -96,18 +156,21 @@ export default function ResumeOutput({ resume, coverLetter, gaps, onUpdateResume
 
   return (
     <div>
-      <div className="flex gap-2 mb-4 border-b border-gray-200">
-        {tabs.map(tb => (
-          <button
-            key={tb.id}
-            onClick={() => setTab(tb.id)}
-            className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
-              tab === tb.id ? 'border-brand-600 text-brand-700' : 'border-transparent text-gray-500 hover:text-gray-800'
-            }`}
-          >
-            {tb.label}
-          </button>
-        ))}
+      <div className="flex items-center mb-4 border-b border-gray-200">
+        <div className="flex gap-2 flex-1">
+          {tabs.map(tb => (
+            <button
+              key={tb.id}
+              onClick={() => setTab(tb.id)}
+              className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
+                tab === tb.id ? 'border-brand-600 text-brand-700' : 'border-transparent text-gray-500 hover:text-gray-800'
+              }`}
+            >
+              {tb.label}
+            </button>
+          ))}
+        </div>
+        {headerAction && <div className="pb-1">{headerAction}</div>}
       </div>
 
       {/* ── Resume ── */}
@@ -130,7 +193,7 @@ export default function ResumeOutput({ resume, coverLetter, gaps, onUpdateResume
           </div>
           {localResume ? (
             <div className="border border-gray-200 rounded-xl p-6 bg-white">
-              <RichEditor content={localResume} onChange={handleResumeChange} />
+              <RichEditor key={editorKey} content={localResume} onChange={handleResumeChange} />
             </div>
           ) : (
             <div className="bg-gray-50 rounded-xl border border-dashed border-gray-200 p-8 text-center text-sm text-gray-400">
@@ -145,17 +208,50 @@ export default function ResumeOutput({ resume, coverLetter, gaps, onUpdateResume
         <div>
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
-              <span className="text-xs text-gray-400">{to.plainText}</span>
+              {!highlighted && <span className="text-xs text-gray-400">{to.plainText}</span>}
               <AutoSaveIndicator show={savedCover} label={to.autoSaved} />
             </div>
-            <CopyButton getText={() => localCover} t={to} />
+            <div className="flex items-center gap-3">
+              {keywords?.length > 0 && (
+                <button
+                  onClick={() => setHighlighted(h => !h)}
+                  className={`flex items-center gap-1 text-xs transition-colors ${
+                    highlighted
+                      ? 'text-yellow-600 hover:text-yellow-800'
+                      : 'text-gray-400 hover:text-gray-700'
+                  }`}
+                >
+                  <Highlighter size={13} />
+                  {highlighted ? to.highlightOff : to.highlightOn}
+                </button>
+              )}
+              <button
+                onClick={() => printCoverLetter(localCover, candidateName)}
+                className="flex items-center gap-1 text-xs text-gray-400 hover:text-gray-700 transition-colors"
+              >
+                <Printer size={13} /> {to.exportPdf}
+              </button>
+              <CopyButton getText={() => localCover} t={to} />
+            </div>
           </div>
-          <textarea
-            value={localCover}
-            onChange={e => handleCoverChange(e.target.value)}
-            placeholder={to.noCover}
-            className="w-full min-h-[400px] border border-gray-200 rounded-xl p-5 text-sm text-gray-800 leading-relaxed resize-y focus:outline-none focus:ring-2 focus:ring-brand-400 bg-white scrollbar-thin"
-          />
+
+          {highlighted ? (
+            <div className="w-full min-h-[400px] border border-yellow-300 rounded-xl p-5 text-sm text-gray-800 leading-relaxed bg-white whitespace-pre-wrap">
+              {localCover.split('\n').map((line, i, arr) => (
+                <span key={i}>
+                  {highlightText(line, keywords)}
+                  {i < arr.length - 1 && '\n'}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <textarea
+              value={localCover}
+              onChange={e => handleCoverChange(e.target.value)}
+              placeholder={to.noCover}
+              className="w-full min-h-[400px] border border-gray-200 rounded-xl p-5 text-sm text-gray-800 leading-relaxed resize-y focus:outline-none focus:ring-2 focus:ring-brand-400 bg-white scrollbar-thin"
+            />
+          )}
         </div>
       )}
 

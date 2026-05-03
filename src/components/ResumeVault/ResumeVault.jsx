@@ -11,18 +11,18 @@ import { useT } from '../../i18n'
 import { User, Briefcase, GraduationCap, Code2, Award, Wrench, LayoutDashboard, FileUp } from 'lucide-react'
 
 export default function ResumeVault() {
-  const t = useT()
+  const t  = useT()
   const tv = t.vault
-  const [activeTab, setActiveTab]     = useState('basics')
-  const [showImport, setShowImport]   = useState(false)
+  const [activeTab, setActiveTab]   = useState('basics')
+  const [showImport, setShowImport] = useState(false)
 
   const TABS = [
-    { id: 'basics',         label: tv.tabs.basics,         icon: User,          component: BasicsSection },
-    { id: 'experience',     label: tv.tabs.experience,     icon: Briefcase,     component: ExperienceSection },
-    { id: 'education',      label: tv.tabs.education,      icon: GraduationCap, component: EducationSection },
-    { id: 'projects',       label: tv.tabs.projects,       icon: Code2,         component: ProjectSection },
-    { id: 'skills',         label: tv.tabs.skills,         icon: Wrench,        component: SkillSection },
-    { id: 'certifications', label: tv.tabs.certifications, icon: Award,          component: CertificationSection },
+    { id: 'basics',         label: tv.tabs.basics,         icon: User,            component: BasicsSection },
+    { id: 'experience',     label: tv.tabs.experience,     icon: Briefcase,       component: ExperienceSection },
+    { id: 'education',      label: tv.tabs.education,      icon: GraduationCap,   component: EducationSection },
+    { id: 'projects',       label: tv.tabs.projects,       icon: Code2,           component: ProjectSection },
+    { id: 'skills',         label: tv.tabs.skills,         icon: Wrench,          component: SkillSection },
+    { id: 'certifications', label: tv.tabs.certifications, icon: Award,           component: CertificationSection },
     { id: 'layout',         label: tv.tabs.layout,         icon: LayoutDashboard, component: LayoutSection },
   ]
 

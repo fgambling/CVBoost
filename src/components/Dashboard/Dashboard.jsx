@@ -3,21 +3,21 @@ import { useResumeStore } from '../../store/resumeStore'
 import { APPLICATION_STATUSES } from '../../types'
 import { useT } from '../../i18n'
 import { Link } from 'react-router-dom'
-import { Wand2, TrendingUp, Send, MessageSquare, Calendar } from 'lucide-react'
+import { Wand2, TrendingUp, Send } from 'lucide-react'
 
 function computeStats(applications) {
   const today = new Date().toISOString().slice(0, 10)
   const todayCount = applications.filter(a => a.appliedAt?.slice(0, 10) === today && a.status !== 'drafting').length
   const totalApplied = applications.filter(a => a.status !== 'drafting').length
-  const repliedCount = applications.filter(a => ['replied', 'interview', 'offer'].includes(a.status)).length
+  const progressCount = applications.filter(a => ['interview', 'offer'].includes(a.status)).length
   const byStatus = {}
   applications.forEach(a => { byStatus[a.status] = (byStatus[a.status] || 0) + 1 })
   return {
     total: applications.length,
     todayCount,
     totalApplied,
-    repliedCount,
-    replyRate: totalApplied > 0 ? Math.round((repliedCount / totalApplied) * 100) : 0,
+    progressCount,
+    progressRate: totalApplied > 0 ? Math.round((progressCount / totalApplied) * 100) : 0,
     byStatus,
   }
 }
@@ -89,11 +89,11 @@ export default function Dashboard() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         <StatCard label={td.todayApps}    value={stats.todayCount} />
         <StatCard label={td.totalApplied} value={stats.totalApplied} />
-        <StatCard label={td.replyRate}    value={`${stats.replyRate}%`} sub={td.replied(stats.repliedCount)} />
+        <StatCard label={td.progressRate} value={`${stats.progressRate}%`} sub={td.progressed(stats.progressCount)} />
         <StatCard label={td.totalRecords} value={stats.total} sub={td.inclDrafts} />
       </div>
 
-      <div className="grid grid-cols-2 gap-6">
+      <div className="space-y-6">
         <StatusBar byStatus={stats.byStatus} t={td} tStatuses={ts} />
 
         {/* Recent activity */}
@@ -111,14 +111,14 @@ export default function Dashboard() {
               </Link>
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="divide-y divide-gray-50">
               {recent.map(app => {
                 const meta = APPLICATION_STATUSES[app.status]
                 return (
                   <Link
                     key={app.id}
-                    to={`/applications/${app.id}`}
-                    className="flex items-center gap-3 p-3 rounded-lg hover:bg-gray-50 transition-colors"
+                    to="/applications"
+                    className="flex items-center gap-3 py-3 hover:bg-gray-50 -mx-2 px-2 rounded-lg transition-colors"
                   >
                     <div className="flex-1 min-w-0">
                       <div className="text-sm font-medium text-gray-800 truncate">{app.role || td.untitled}</div>
@@ -132,25 +132,6 @@ export default function Dashboard() {
               })}
             </div>
           )}
-        </div>
-
-        {/* Quick actions */}
-        <div className="bg-white rounded-xl border border-gray-200 p-5">
-          <h3 className="text-sm font-semibold text-gray-700 mb-4">{td.quickActions}</h3>
-          <div className="space-y-2">
-            <Link to="/generate" className="flex items-center gap-3 p-3 rounded-lg border border-brand-200 bg-brand-50 hover:bg-brand-100 transition-colors">
-              <Wand2 size={16} className="text-brand-600" />
-              <span className="text-sm text-brand-700 font-medium">{td.actionGenerate}</span>
-            </Link>
-            <Link to="/vault" className="flex items-center gap-3 p-3 rounded-lg border border-gray-200 hover:bg-gray-50 transition-colors">
-              <Calendar size={16} className="text-gray-500" />
-              <span className="text-sm text-gray-700">{td.actionVault}</span>
-            </Link>
-            <Link to="/applications" className="flex items-center gap-3 p-3 rounded-lg border border-gray-200 hover:bg-gray-50 transition-colors">
-              <MessageSquare size={16} className="text-gray-500" />
-              <span className="text-sm text-gray-700">{td.actionStatus}</span>
-            </Link>
-          </div>
         </div>
       </div>
     </div>

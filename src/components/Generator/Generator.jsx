@@ -6,7 +6,7 @@ import { runPipeline, PROVIDER_CONFIG } from '../../services/ai'
 import PipelineProgress from './PipelineProgress'
 import ResumeOutput from '../Output/ResumeOutput'
 import { useT } from '../../i18n'
-import { Wand2, AlertTriangle, CheckCircle2 } from 'lucide-react'
+import { Wand2, AlertTriangle, CheckCircle2, Check } from 'lucide-react'
 
 const KEY_FIELD = { anthropic: 'apiKey', openai: 'openaiKey', gemini: 'geminiKey' }
 
@@ -37,7 +37,7 @@ export default function Generator() {
   function onProgress(n, msg) { setStep(n); setStepMsg(msg) }
 
   function handleGenerate() {
-    if (result && hasEdits && !confirmRegen) {
+    if (result && !confirmRegen) {
       setConfirmRegen(true)
       return
     }
@@ -50,9 +50,12 @@ export default function Generator() {
     if (!form.jd) { setError(tg.emptyJD); return }
 
     const vault = resumeStore.getSnapshot()
+    const hasName    = !!(vault.basics?.name?.trim())
     const hasContent = vault.experiences.length > 0 || vault.projects.length > 0 || vault.skillGroups?.length > 0
 
-    if (!hasContent) { setError(tg.emptyVault); return }
+    if (!hasName && !hasContent) { setError(tg.missingBoth);  return }
+    if (!hasName)                { setError(tg.missingName);  return }
+    if (!hasContent)             { setError(tg.emptyVault);   return }
 
     setError('')
     setFailedStep(0)
@@ -89,6 +92,7 @@ export default function Generator() {
         resume:      pipelineResult.generatedResume,
         coverLetter: pipelineResult.coverLetter,
         gaps:        pipelineResult.gaps,
+        keywords:    pipelineResult.jdAnalysis?.keywords || [],
       })
     } catch (err) {
       setFailedStep(step)
@@ -96,6 +100,14 @@ export default function Generator() {
     } finally {
       setRunning(false)
     }
+  }
+
+  const [markedApplied, setMarkedApplied] = useState(false)
+
+  function handleMarkApplied() {
+    if (!lastAppId) return
+    updateApplication(lastAppId, { status: 'applied' })
+    setMarkedApplied(true)
   }
 
   return (
@@ -226,6 +238,20 @@ export default function Generator() {
             coverLetter={result.coverLetter}
             gaps={result.gaps}
             candidateName={resumeStore.basics?.name}
+            keywords={result.keywords}
+            headerAction={
+              <button
+                onClick={handleMarkApplied}
+                disabled={markedApplied}
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
+                  markedApplied
+                    ? 'bg-green-50 border-green-300 text-green-700 cursor-default'
+                    : 'bg-white border-gray-300 text-gray-500 hover:border-brand-400 hover:text-brand-700'
+                }`}
+              >
+                {markedApplied ? <><Check size={12} /> {tg.applied}</> : tg.markApplied}
+              </button>
+            }
             onUpdateResume={val => {
               setResult(r => ({ ...r, resume: val }))
               setHasEdits(true)

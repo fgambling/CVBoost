@@ -49,13 +49,11 @@ export default function RichEditor({ content, onChange }) {
     },
   })
 
-  // Sync when content prop changes from outside
+  // Sync when content prop changes from outside.
+  // Always call setContent (emitUpdate=false prevents triggering onChange → no infinite loop).
   useEffect(() => {
     if (!editor) return
-    const incoming = toHtml(content)
-    if (incoming !== editor.getHTML()) {
-      editor.commands.setContent(incoming, false)
-    }
+    editor.commands.setContent(toHtml(content), false)
   }, [content])  // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!editor) return null
