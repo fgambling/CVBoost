@@ -17,6 +17,20 @@ function load() {
 
 const DEFAULT_SECTION_ORDER = ['summary', 'skills', 'experience', 'projects', 'education', 'certifications']
 
+export const DEFAULT_LAYOUT_OPTIONS = {
+  experience: {
+    headerLine: 'title-date', // 'title-date' → ### Title | Date / Company below
+                               // 'company-date' → ### Company | Date / Title below
+    showTech: true,
+  },
+  projects: {
+    showTech: true,
+  },
+  skills: {
+    showCategory: true, // false → flat comma-separated list of all skills
+  },
+}
+
 // Migrate old skills [{id, name, category}] → skillGroups [{id, category, skills:[]}]
 const CATEGORY_NAMES = {
   language: 'Programming Languages',
@@ -38,8 +52,8 @@ function migrateSkills(skills) {
 }
 
 function save(state) {
-  const { basics, summary, experiences, projects, skillGroups, certifications, education, sectionOrder, maxProjects } = state
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ basics, summary, experiences, projects, skillGroups, certifications, education, sectionOrder, maxProjects }))
+  const { basics, summary, experiences, projects, skillGroups, certifications, education, sectionOrder, maxProjects, layoutOptions } = state
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ basics, summary, experiences, projects, skillGroups, certifications, education, sectionOrder, maxProjects, layoutOptions }))
 }
 
 function uid() {
@@ -67,6 +81,7 @@ export const useResumeStore = create((set, get) => ({
   education:      saved?.education      ?? [],
   maxProjects:    Math.min(saved?.maxProjects ?? 1, 3),
   sectionOrder:   saved?.sectionOrder   ?? [...DEFAULT_SECTION_ORDER],
+  layoutOptions:  saved?.layoutOptions  ?? { ...DEFAULT_LAYOUT_OPTIONS },
 
   setBasics(basics) {
     set({ basics })
@@ -222,8 +237,21 @@ export const useResumeStore = create((set, get) => ({
     save(get())
   },
 
+  setLayoutOptions(patch) {
+    set(s => ({
+      layoutOptions: {
+        ...DEFAULT_LAYOUT_OPTIONS,
+        ...s.layoutOptions,
+        ...Object.fromEntries(
+          Object.entries(patch).map(([k, v]) => [k, { ...(s.layoutOptions?.[k] ?? {}), ...v }])
+        ),
+      },
+    }))
+    save(get())
+  },
+
   getSnapshot() {
-    const { basics, summary, experiences, projects, skillGroups, certifications, education, sectionOrder, maxProjects } = get()
-    return { basics, summary, experiences, projects, skillGroups, certifications, education, sectionOrder, maxProjects }
+    const { basics, summary, experiences, projects, skillGroups, certifications, education, sectionOrder, maxProjects, layoutOptions } = get()
+    return { basics, summary, experiences, projects, skillGroups, certifications, education, sectionOrder, maxProjects, layoutOptions }
   },
 }))

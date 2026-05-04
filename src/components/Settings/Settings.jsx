@@ -1,11 +1,10 @@
 import { useState } from 'react'
 import { useAppStore } from '../../store/appStore'
-import { useResumeStore } from '../../store/resumeStore'
 import { useT } from '../../i18n'
 import { PROVIDER_CONFIG } from '../../services/ai'
 
 const MODEL_FIELD = { anthropic: 'anthropicModel', openai: 'openaiModel', gemini: 'geminiModel' }
-import { KeyRound, Download, Upload, Check, AlertTriangle } from 'lucide-react'
+import { KeyRound, Check, AlertTriangle, Sparkles, Trash2 } from 'lucide-react'
 
 const PROVIDERS = ['anthropic', 'openai', 'gemini']
 
@@ -46,9 +45,90 @@ function ApiKeyInput({ providerKey, meta, value, onChange, onSave, saved, hasKey
   )
 }
 
+function StylePreferencesSection({ ts, settings, updateSettings }) {
+  const [draft, setDraft] = useState(settings.stylePreferences || '')
+  const [editing, setEditing] = useState(false)
+  const [savedFlash, setSavedFlash] = useState(false)
+  const tsp = ts.stylePref
+  const updatedAt = settings.stylePreferencesUpdatedAt
+    ? new Date(settings.stylePreferencesUpdatedAt).toLocaleString()
+    : null
+
+  function handleSave() {
+    updateSettings({
+      stylePreferences:          draft.trim(),
+      stylePreferencesUpdatedAt: new Date().toISOString(),
+    })
+    setEditing(false)
+    setSavedFlash(true)
+    setTimeout(() => setSavedFlash(false), 2000)
+  }
+
+  function handleClear() {
+    if (!window.confirm(tsp.clearConfirm)) return
+    updateSettings({ stylePreferences: '', stylePreferencesUpdatedAt: null })
+    setDraft('')
+    setEditing(false)
+  }
+
+  return (
+    <section className="bg-white rounded-xl border border-gray-200 p-6">
+      <div className="flex items-center gap-2 mb-1">
+        <Sparkles size={16} className="text-brand-600" />
+        <h2 className="font-semibold text-gray-800">{tsp.title}</h2>
+      </div>
+      <p className="text-xs text-gray-500 mb-4">{tsp.subtitle}</p>
+
+      {!settings.stylePreferences && !editing ? (
+        <p className="text-sm text-gray-400 italic">{tsp.empty}</p>
+      ) : editing ? (
+        <>
+          <textarea
+            value={draft}
+            onChange={e => setDraft(e.target.value)}
+            rows={8}
+            placeholder={tsp.placeholder}
+            className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-400 resize-y leading-relaxed font-mono"
+          />
+          <div className="flex items-center justify-between mt-2">
+            <span className="text-xs text-gray-400">{draft.trim().split(/\s+/).filter(Boolean).length} {tsp.words}</span>
+            <div className="flex gap-2">
+              <button onClick={() => { setDraft(settings.stylePreferences || ''); setEditing(false) }} className="px-3 py-1.5 text-xs text-gray-500 hover:text-gray-800 transition-colors">
+                {tsp.cancel}
+              </button>
+              <button onClick={handleSave} className="px-3 py-1.5 bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium rounded-lg transition-colors">
+                {tsp.save}
+              </button>
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap bg-gray-50 border border-gray-100 rounded-lg p-3 max-h-64 overflow-y-auto scrollbar-thin">
+            {settings.stylePreferences}
+          </div>
+          <div className="flex items-center justify-between mt-3">
+            <span className="text-xs text-gray-400">
+              {updatedAt ? `${tsp.updatedAt} ${updatedAt}` : ''}
+              {savedFlash && <span className="text-green-500 ml-2"><Check size={11} className="inline mr-0.5" />{tsp.saved}</span>}
+            </span>
+            <div className="flex gap-2">
+              <button onClick={handleClear} className="flex items-center gap-1 px-3 py-1.5 text-xs text-gray-500 hover:text-red-500 transition-colors">
+                <Trash2 size={12} /> {tsp.clear}
+              </button>
+              <button onClick={() => setEditing(true)} className="px-3 py-1.5 text-xs text-brand-600 hover:bg-brand-50 rounded-lg transition-colors font-medium">
+                {tsp.edit}
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
+
 export default function Settings() {
-  const { settings, updateSettings, exportAll, importAll } = useAppStore()
-  const resumeStore = useResumeStore()
+  const { settings, updateSettings } = useAppStore()
   const t = useT()
   const ts = t.settings
 
@@ -57,44 +137,13 @@ export default function Settings() {
     openaiKey: settings.openaiKey || '',
     geminiKey: settings.geminiKey || '',
   })
-  const [savedKey, setSavedKey]   = useState(null)
-  const [importError, setImportError] = useState('')
+  const [savedKey, setSavedKey] = useState(null)
 
   function handleSaveKey(provider) {
     const field = KEY_FIELD[provider]
     updateSettings({ [field]: keys[field].trim() })
     setSavedKey(provider)
     setTimeout(() => setSavedKey(null), 2000)
-  }
-
-  function handleExportResume() {
-    const snapshot = resumeStore.getSnapshot()
-    const now = new Date().toISOString()
-    const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `cvboost-resume-vault-${now.slice(0, 10)}.json`
-    a.click()
-    URL.revokeObjectURL(url)
-    updateSettings({ lastExportedAt: now })
-  }
-
-  function handleImport(e) {
-    const file = e.target.files?.[0]
-    if (!file) return
-    const reader = new FileReader()
-    reader.onload = evt => {
-      try {
-        importAll(JSON.parse(evt.target.result))
-        setImportError('')
-        alert('Import successful!')
-      } catch {
-        setImportError(ts.importError)
-      }
-    }
-    reader.readAsText(file)
-    e.target.value = ''
   }
 
   const activeProvider = settings.provider || 'anthropic'
@@ -217,51 +266,8 @@ export default function Settings() {
         </div>
       </section>
 
-      {/* Data Management */}
-      <section className="bg-white rounded-xl border border-gray-200 p-6">
-        <h2 className="font-semibold text-gray-800 mb-4">{ts.dataTitle}</h2>
-
-        {/* Backup reminder */}
-        {(() => {
-          const last = settings.lastExportedAt
-          if (!last) {
-            return (
-              <div className="flex items-center gap-2 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-4">
-                <AlertTriangle size={14} className="shrink-0" />
-                {ts.backupNever}
-              </div>
-            )
-          }
-          const days = Math.floor((Date.now() - new Date(last).getTime()) / 86400000)
-          if (days >= 7) {
-            return (
-              <div className="flex items-center gap-2 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-4">
-                <AlertTriangle size={14} className="shrink-0" />
-                {ts.backupOld?.replace('{days}', days)}
-              </div>
-            )
-          }
-          return (
-            <p className="text-xs text-gray-400 mb-4">
-              {ts.backupOk?.replace('{date}', new Date(last).toLocaleDateString())}
-            </p>
-          )
-        })()}
-
-        <div className="flex flex-wrap gap-3">
-          <button onClick={exportAll} className="flex items-center gap-2 px-4 py-2 border border-gray-300 rounded-lg text-sm text-gray-700 hover:bg-gray-50 transition-colors">
-            <Download size={15} /> {ts.exportApps}
-          </button>
-          <button onClick={handleExportResume} className="flex items-center gap-2 px-4 py-2 border border-gray-300 rounded-lg text-sm text-gray-700 hover:bg-gray-50 transition-colors">
-            <Download size={15} /> {ts.exportResume}
-          </button>
-          <label className="flex items-center gap-2 px-4 py-2 border border-gray-300 rounded-lg text-sm text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer">
-            <Upload size={15} /> {ts.importApps}
-            <input type="file" accept=".json" className="hidden" onChange={handleImport} />
-          </label>
-        </div>
-        {importError && <p className="mt-2 text-red-500 text-xs">{importError}</p>}
-      </section>
+      {/* Style preferences (learned from edits) */}
+      <StylePreferencesSection ts={ts} settings={settings} updateSettings={updateSettings} />
     </div>
   )
 }

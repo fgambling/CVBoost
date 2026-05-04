@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAppStore } from '../../store/appStore'
+import { updateStylePreferences } from '../../services/ai'
 import { APPLICATION_STATUSES } from '../../types'
 import { useT } from '../../i18n'
 import { Search, Wand2, AlertTriangle, ChevronDown, Check, Trash2, Plus, X, ArrowUpDown } from 'lucide-react'
@@ -16,8 +17,11 @@ function relativeDate(iso) {
   return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 }
 
+const FINAL_STATUSES = new Set(['applied', 'interview', 'offer'])
+
 function StatusPicker({ appId, current, ts }) {
-  const updateApplication = useAppStore(s => s.updateApplication)
+  const updateApplication    = useAppStore(s => s.updateApplication)
+  const learnFromApplication = useAppStore(s => s.learnFromApplication)
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
   const meta = APPLICATION_STATUSES[current] || APPLICATION_STATUSES.drafting
@@ -28,6 +32,14 @@ function StatusPicker({ appId, current, ts }) {
     document.addEventListener('mousedown', onOut)
     return () => document.removeEventListener('mousedown', onOut)
   }, [open])
+
+  function handlePick(key) {
+    updateApplication(appId, { status: key })
+    setOpen(false)
+    if (FINAL_STATUSES.has(key)) {
+      learnFromApplication(appId, updateStylePreferences)
+    }
+  }
 
   return (
     <div ref={ref} className="relative shrink-0" onClick={e => e.stopPropagation()}>
@@ -43,7 +55,7 @@ function StatusPicker({ appId, current, ts }) {
           {Object.entries(APPLICATION_STATUSES).map(([key, m]) => (
             <button
               key={key}
-              onClick={() => { updateApplication(appId, { status: key }); setOpen(false) }}
+              onClick={() => handlePick(key)}
               className={`w-full text-left px-3 py-1.5 text-xs font-medium hover:bg-gray-50 transition-colors ${key === current ? m.color : 'text-gray-600'}`}
             >
               {ts[key]}

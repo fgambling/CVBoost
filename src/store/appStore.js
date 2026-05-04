@@ -55,7 +55,20 @@ export const useAppStore = create((set, get) => ({
     geminiModel:     'gemini-2.5-flash',
     uiLanguage:      'en',
     defaultLanguage: 'en',
+    stylePreferences:          '',
+    stylePreferencesUpdatedAt: null,
     ...savedSettings,
+  },
+
+  // In-memory only (not persisted to localStorage) — survives navigation, resets on page refresh
+  generatorDraft: {
+    form:          { company: '', role: '', jd: '' },
+    result:        null,
+    lastAppId:     null,
+    markedApplied: false,
+  },
+  setGeneratorDraft(patch) {
+    set(s => ({ generatorDraft: { ...s.generatorDraft, ...patch } }))
   },
 
   // --- Applications ---
@@ -99,6 +112,52 @@ export const useAppStore = create((set, get) => ({
   updateSettings(patch) {
     set(s => ({ settings: { ...s.settings, ...patch } }))
     saveSettings(get().settings)
+  },
+
+  // --- Style learning ---
+  // Fire-and-forget: compare an application's original AI output to the user-edited final version,
+  // update the persistent style profile, and mark the app so we don't re-process it.
+  // Silently no-ops if: app already learned-from, has no original captured, or there's no real diff.
+  // Errors are caught and logged — never thrown to the caller.
+  async learnFromApplication(id, callUpdateStylePreferences) {
+    const app = get().applications.find(a => a.id === id)
+    if (!app) return
+    if (app.learnedFromEdits) return
+    if (!app.originalGeneratedResume && !app.originalCoverLetter) return
+
+    const resumeChanged = app.generatedResume && app.generatedResume !== app.originalGeneratedResume
+    const coverChanged  = app.coverLetter    && app.coverLetter    !== app.originalCoverLetter
+    if (!resumeChanged && !coverChanged) {
+      // Nothing edited — still mark as learned so we don't keep checking
+      get().updateApplication(id, { learnedFromEdits: true })
+      return
+    }
+
+    const { settings } = get()
+    const provider = settings.provider
+    const keyField = { anthropic: 'apiKey', openai: 'openaiKey', gemini: 'geminiKey' }[provider]
+    const apiKey   = settings[keyField]
+    const model    = settings[`${provider}Model`]
+    if (!apiKey) return
+
+    try {
+      const newProfile = await callUpdateStylePreferences({
+        provider, apiKey, model,
+        currentProfile: settings.stylePreferences || '',
+        originalResume: app.originalGeneratedResume || '',
+        editedResume:   app.generatedResume || '',
+        originalCover:  app.originalCoverLetter || '',
+        editedCover:    app.coverLetter || '',
+      })
+      get().updateSettings({
+        stylePreferences:          newProfile,
+        stylePreferencesUpdatedAt: new Date().toISOString(),
+      })
+      get().updateApplication(id, { learnedFromEdits: true })
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.warn('Style learning failed:', e?.message || e)
+    }
   },
 
   // --- Export ---

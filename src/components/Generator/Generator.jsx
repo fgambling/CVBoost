@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAppStore } from '../../store/appStore'
 import { useResumeStore } from '../../store/resumeStore'
-import { runPipeline, PROVIDER_CONFIG } from '../../services/ai'
+import { runPipeline, PROVIDER_CONFIG, updateStylePreferences } from '../../services/ai'
 import PipelineProgress from './PipelineProgress'
 import ResumeOutput from '../Output/ResumeOutput'
 import { useT } from '../../i18n'
@@ -13,17 +13,27 @@ const KEY_FIELD = { anthropic: 'apiKey', openai: 'openaiKey', gemini: 'geminiKey
 export default function Generator() {
   const navigate = useNavigate()
   const { settings, addApplication, updateApplication } = useAppStore()
+  const { generatorDraft, setGeneratorDraft } = useAppStore()
   const resumeStore = useResumeStore()
   const t = useT()
   const tg = t.generator
 
-  const [form, setForm] = useState({ company: '', role: '', jd: '' })
+  // Initialise from in-memory draft so navigation doesn't wipe state
+  const [form, setFormState]     = useState(generatorDraft.form)
+  const [result, setResultState] = useState(generatorDraft.result)
+  const [lastAppId, setLastAppIdState] = useState(generatorDraft.lastAppId)
+  const [markedApplied, setMarkedAppliedState] = useState(generatorDraft.markedApplied)
+
+  // Wrap setters to keep draft in sync
+  function setForm(val)         { const v = typeof val === 'function' ? val(form)     : val; setFormState(v);         setGeneratorDraft({ form: v }) }
+  function setResult(val)       { const v = typeof val === 'function' ? val(result)   : val; setResultState(v);       setGeneratorDraft({ result: v }) }
+  function setLastAppId(val)    { setLastAppIdState(val);    setGeneratorDraft({ lastAppId: val }) }
+  function setMarkedApplied(val){ setMarkedAppliedState(val); setGeneratorDraft({ markedApplied: val }) }
+
   const [running, setRunning]       = useState(false)
   const [step, setStep]             = useState(0)
   const [stepMsg, setStepMsg]       = useState('')
   const [error, setError]           = useState('')
-  const [result, setResult]         = useState(null)   // { resume, coverLetter, gaps }
-  const [lastAppId, setLastAppId]   = useState(null)
   const [hasEdits, setHasEdits]         = useState(false)
   const [confirmRegen, setConfirmRegen] = useState(false)
   const [failedStep, setFailedStep]     = useState(0)
@@ -72,19 +82,23 @@ export default function Generator() {
         jd: form.jd, company: form.company, role: form.role,
         language: lang, vault, onProgress,
         startFrom: retryFromStep, cache,
+        stylePreferences: settings.stylePreferences || '',
       })
 
       setStepCache({ jdAnalysis: pipelineResult.jdAnalysis, matchResult: pipelineResult.matchResult })
 
       const id = addApplication({
-        company:         form.company,
-        role:            form.role,
-        jd:              form.jd,
-        generatedResume: pipelineResult.generatedResume,
-        coverLetter:     pipelineResult.coverLetter,
-        gaps:            pipelineResult.gaps,
-        status:          'drafting',
-        language:        lang,
+        company:                 form.company,
+        role:                    form.role,
+        jd:                      form.jd,
+        generatedResume:         pipelineResult.generatedResume,
+        coverLetter:             pipelineResult.coverLetter,
+        originalGeneratedResume: pipelineResult.generatedResume,
+        originalCoverLetter:     pipelineResult.coverLetter,
+        gaps:                    pipelineResult.gaps,
+        status:                  'drafting',
+        language:                lang,
+        learnedFromEdits:        false,
       })
 
       setLastAppId(id)
@@ -102,12 +116,13 @@ export default function Generator() {
     }
   }
 
-  const [markedApplied, setMarkedApplied] = useState(false)
+  const learnFromApplication = useAppStore(s => s.learnFromApplication)
 
   function handleMarkApplied() {
     if (!lastAppId) return
     updateApplication(lastAppId, { status: 'applied' })
     setMarkedApplied(true)
+    learnFromApplication(lastAppId, updateStylePreferences)
   }
 
   return (
